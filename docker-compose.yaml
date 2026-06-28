@@ -1,0 +1,25 @@
+version: '3'
+
+services:
+  mongo-example:
+    image: mongo:7.0
+    restart: always
+    ports:
+      - "27017:27017"
+    networks:
+      - network-test
+
+  api-books-example:
+    image: apolzek/api-books:1.1
+    ports:
+      - "4000:4000"
+    networks:
+      - network-test
+    links:
+      - mongo-example
+    depends_on:
+      - mongo-example
+
+networks:
+  network-test:
+    driver: bridge
