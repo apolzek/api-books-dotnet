@@ -1,3 +1,5 @@
+
+
 # api-books-dotnet
 
 REST API with .NET and MongoDB
@@ -120,7 +122,7 @@ helm install mongo-example bitnami/mongodb --set fullnameOverride=mongo-example 
 ### Port-forward
 
 ```
-kubectl port-forward svc/api-books-dotnet 4000:4000
+kubectl port-forward svc/api-books 4000:4000
 ```
 
 ## API Details
