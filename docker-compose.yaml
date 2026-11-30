@@ -13,7 +13,7 @@ services:
       retries: 10
 
   api-books-example:
-    image: apolzek/api-books:2.0
+    image: ghcr.io/apolzek/api-books-dotnet:2.0
     build: .
     pull_policy: build
     ports:

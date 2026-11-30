@@ -2,7 +2,7 @@
 
 REST API with .NET and MongoDB
 
-:whale2: **image**: apolzek/api-books:2.0
+:whale2: **image**: ghcr.io/apolzek/api-books-dotnet:2.0
 
 Create a web API that performs Create, Read, Update, and Delete (CRUD) operations on a MongoDB NoSQL database
 
@@ -50,6 +50,7 @@ curl -X GET "http://0.0.0.0:4000/api/Books?page=1&pageSize=10"
 - **Added** OpenTelemetry — ASP.NET Core/HttpClient traces and runtime metrics, exported via OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (service name from `OTEL_SERVICE_NAME`, default `api-books`).
 - **Changed** `DELETE /api/Books` (delete all) — disabled by default, returns `403`; enable with `BooksApi:AllowDeleteAll=true` (on in Development).
 - **Changed** `/api/test/*` — hidden by default (`404`, not in Swagger); enable with `BooksApi:EnableTestEndpoints=true` (on in Development and docker-compose).
+- **Changed** image registry — Docker Hub `apolzek/api-books` → GHCR `ghcr.io/apolzek/api-books-dotnet`, published by CI (`GITHUB_TOKEN`) on push to `main` and `v*` tags.
 - **Changed** k8s/Helm — image `2.0`, uid/gid `1654` (built-in `app` user of .NET images), `readOnlyRootFilesystem` with an `emptyDir` on `/tmp`; Helm exposes `config.*` flags and `otlpEndpoint`.
 - **Fixed** `helm test` — pointed to a non-existent host (`api-books-dotnet5:6000`).
 - **Changed** `docker-compose.yaml` — API waits for MongoDB healthcheck.
@@ -124,10 +125,33 @@ docker run --rm -v "$PWD":/src -w /src -v /var/run/docker.sock:/var/run/docker.s
 
 ## Create/Publish a Docker Image
 
+Images are published to the GitHub Container Registry by the CI workflow (`.github/workflows/dotnet.yml`):
+
+| Event | Tags |
+|---|---|
+| push to `main` | `latest`, `main`, `sha-<short>` |
+| push to `feature/**` | `feature-<name>`, `sha-<short>` |
+| tag `v2.0.0` | `2.0.0`, `2.0` |
+| pull request | build only (no push) |
+
+Release a new version
 ```
-docker build -t <user>/api-books:<tagname> .
-docker login
-docker push <user>/api-books:<tagname>
+git tag v2.0.0
+git push origin v2.0.0
+```
+
+Pull
+```
+docker pull ghcr.io/apolzek/api-books-dotnet:2.0
+```
+
+> OBS: GHCR packages are private on first publish. Make it public in *GitHub > Packages > api-books-dotnet > Package settings*, or create an `imagePullSecret` for Kubernetes.
+
+Manual build/push (optional)
+```
+docker build -t ghcr.io/<user>/api-books-dotnet:<tagname> .
+echo $GITHUB_TOKEN | docker login ghcr.io -u <user> --password-stdin   # PAT with write:packages
+docker push ghcr.io/<user>/api-books-dotnet:<tagname>
 ```
 
 ## Docker Compose

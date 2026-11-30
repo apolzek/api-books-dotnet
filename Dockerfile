@@ -11,6 +11,10 @@ RUN dotnet publish BooksApi.csproj -c Release --no-restore -o /publish_output
 
 # final stage/image
 FROM mcr.microsoft.com/dotnet/aspnet:11.0
+# links the GHCR package to this repository (README, visibility, permissions)
+LABEL org.opencontainers.image.source="https://github.com/apolzek/api-books-dotnet"
+LABEL org.opencontainers.image.description="REST API with .NET and MongoDB"
+LABEL org.opencontainers.image.licenses="MIT"
 WORKDIR /app
 ENV ASPNETCORE_ENVIRONMENT="Production"
 EXPOSE 4000
