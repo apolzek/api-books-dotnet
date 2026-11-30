@@ -51,8 +51,31 @@ curl -X GET "http://0.0.0.0:4000/api/Books?page=1&pageSize=10"
 | `BooksApi:EnableTestEndpoints` | `BooksApi__EnableTestEndpoints` | `false` | `true` |
 | `BooksApi:MaxPageSize` | `BooksApi__MaxPageSize` | `100` | `100` |
 | `BookstoreDatabaseSettings:ConnectionString` | `BookstoreDatabaseSettings__ConnectionString` | `mongodb://mongo-example:27017` | `mongodb://localhost:27017` |
-| - | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset (export disabled) | unset |
-| - | `OTEL_SERVICE_NAME` | `api-books` | `api-books` |
+
+## Telemetry
+
+The API is instrumented with OpenTelemetry. It collects ASP.NET Core and HttpClient traces (requests to `/health` are not traced) and ASP.NET Core, HttpClient and .NET runtime metrics.
+
+Export is disabled by default. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to send traces and metrics over OTLP to a collector or backend:
+
+| Env var | Default | Description |
+|---|---|---|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset (export disabled) | OTLP endpoint, e.g. `http://otel-collector:4317` |
+| `OTEL_SERVICE_NAME` | `api-books` | Service name reported with traces and metrics |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `grpc` | Use `http/protobuf` for an HTTP endpoint (port `4318`) |
+
+Docker
+```
+docker run -p 4000:4000 \
+  -e OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317 \
+  -e OTEL_SERVICE_NAME=api-books \
+  ghcr.io/apolzek/api-books-dotnet:2.0
+```
+
+Helm (the service name is set to the release fullname)
+```
+helm upgrade --install api-books-dotnet helm/ --set otlpEndpoint=http://otel-collector:4317
+```
 
 ## Tests
 
