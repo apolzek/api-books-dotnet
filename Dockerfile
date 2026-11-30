@@ -1,21 +1,22 @@
 # https://hub.docker.com/_/microsoft-dotnet
-FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /source
 
+# restore first so the layer is cached while only source files change
+COPY global.json BooksApi.csproj ./
+RUN dotnet restore BooksApi.csproj
+
 COPY . .
-RUN dotnet restore
-RUN dotnet publish -c Release -o publish_output
+RUN dotnet publish BooksApi.csproj -c Release --no-restore -o /publish_output
 
 # final stage/image
-FROM mcr.microsoft.com/dotnet/aspnet:9.0
+FROM mcr.microsoft.com/dotnet/aspnet:11.0
 WORKDIR /app
 ENV ASPNETCORE_ENVIRONMENT="Production"
 EXPOSE 4000
-COPY --from=build source/publish_output/ /app
+COPY --from=build /publish_output/ /app
 
-RUN groupadd --system --gid 1000 app \
- && useradd --system --uid 1000 --gid app --shell /usr/sbin/nologin app \
- && chown -R app:app /app
-USER app
+# non-root user shipped with the official .NET images (uid/gid 1654)
+USER $APP_UID
 
 ENTRYPOINT ["dotnet", "BooksApi.dll"]

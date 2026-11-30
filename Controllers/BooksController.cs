@@ -1,94 +1,90 @@
 using BooksApi.Models;
 using BooksApi.Services;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using System.Collections.Generic;
+using Microsoft.Extensions.Options;
 
-namespace BooksApi.Controllers
+namespace BooksApi.Controllers;
+
+[Route("api/[controller]")]
+[ApiController]
+public class BooksController(IBookService bookService, IOptions<BooksApiOptions> options) : ControllerBase
 {
-    [Route("api/[controller]")]
-    [ApiController]
-    public class BooksController : ControllerBase
+    public const string TotalCountHeader = "X-Total-Count";
+    public const int DefaultPageSize = 50;
+
+    /// <summary>Lists books, paginated. The total number of books is returned in the <c>X-Total-Count</c> header.</summary>
+    [HttpGet]
+    [ProducesResponseType(typeof(List<Book>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<List<Book>>> Get(
+        CancellationToken ct,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = DefaultPageSize)
     {
-        private readonly BookService _bookService;
-
-        public BooksController(BookService bookService)
+        var maxPageSize = options.Value.MaxPageSize;
+        if (page < 1)
         {
-            _bookService = bookService;
+            ModelState.AddModelError(nameof(page), "page must be >= 1.");
+        }
+        if (pageSize < 1 || pageSize > maxPageSize)
+        {
+            ModelState.AddModelError(nameof(pageSize), $"pageSize must be between 1 and {maxPageSize}.");
+        }
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
         }
 
-        [HttpGet]
-        [ProducesResponseType(typeof(List<Book>), StatusCodes.Status200OK)]
-        public ActionResult<List<Book>> Get() =>
-            _bookService.Get();
+        Response.Headers[TotalCountHeader] = (await bookService.CountAsync(ct)).ToString();
+        return await bookService.GetAsync((page - 1) * pageSize, pageSize, ct);
+    }
 
-        [HttpGet("{id:length(24)}", Name = "GetBook")]
-        [ProducesResponseType(typeof(Book), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status404NotFound)]
-        public ActionResult<Book> Get(string id)
+    [HttpGet("{id:length(24)}", Name = "GetBook")]
+    [ProducesResponseType(typeof(Book), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<Book>> Get(string id, CancellationToken ct)
+    {
+        var book = await bookService.GetAsync(id, ct);
+        return book is null ? NotFound() : book;
+    }
+
+    [HttpPost]
+    [ProducesResponseType(typeof(Book), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<Book>> Create(Book book, CancellationToken ct)
+    {
+        var created = await bookService.CreateAsync(book, ct);
+        return CreatedAtRoute("GetBook", new { id = created.Id }, created);
+    }
+
+    [HttpPut("{id:length(24)}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Update(string id, Book bookIn, CancellationToken ct) =>
+        await bookService.UpdateAsync(id, bookIn, ct) ? NoContent() : NotFound();
+
+    [HttpDelete("{id:length(24)}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Delete(string id, CancellationToken ct) =>
+        await bookService.RemoveAsync(id, ct) ? NoContent() : NotFound();
+
+    /// <summary>Deletes every book. Disabled unless <c>BooksApi:AllowDeleteAll</c> is true.</summary>
+    [HttpDelete]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> Delete(CancellationToken ct)
+    {
+        if (!options.Value.AllowDeleteAll)
         {
-            var book = _bookService.Get(id);
-
-            if (book == null)
-            {
-                return NotFound();
-            }
-
-            return book;
+            return Problem(
+                statusCode: StatusCodes.Status403Forbidden,
+                title: "Bulk delete is disabled",
+                detail: "Set BooksApi:AllowDeleteAll=true to enable DELETE /api/Books.");
         }
 
-        [HttpPost]
-        [ProducesResponseType(typeof(Book), StatusCodes.Status201Created)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        public ActionResult<Book> Create(Book book)
-        {
-            _bookService.Create(book);
-
-            return CreatedAtRoute("GetBook", new { id = book.Id.ToString() }, book);
-        }
-
-        [HttpPut("{id:length(24)}")]
-        [ProducesResponseType(StatusCodes.Status204NoContent)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status404NotFound)]
-        public IActionResult Update(string id, Book bookIn)
-        {
-            var book = _bookService.Get(id);
-
-            if (book == null)
-            {
-                return NotFound();
-            }
-
-            _bookService.Update(id, bookIn);
-
-            return NoContent();
-        }
-
-        [HttpDelete("{id:length(24)}")]
-        [ProducesResponseType(StatusCodes.Status204NoContent)]
-        [ProducesResponseType(StatusCodes.Status404NotFound)]
-        public IActionResult Delete(string id)
-        {
-            var book = _bookService.Get(id);
-
-            if (book == null)
-            {
-                return NotFound();
-            }
-
-            _bookService.Remove(book.Id);
-
-            return NoContent();
-        }
-
-        [HttpDelete()]
-        [ProducesResponseType(StatusCodes.Status204NoContent)]
-        public IActionResult Delete()
-        {
-            _bookService.Remove();
-
-            return NoContent();
-        }
+        await bookService.RemoveAllAsync(ct);
+        return NoContent();
     }
 }

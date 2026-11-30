@@ -4,7 +4,7 @@ image:
   repository: apolzek/api-books
   pullPolicy: IfNotPresent
   # Overrides the image tag whose default is the chart appVersion.
-  tag: "1.1"
+  tag: "2.0"
 
 imagePullSecrets: []
 nameOverride: ""
@@ -19,9 +19,9 @@ podAnnotations: {}
 
 podSecurityContext:
   runAsNonRoot: true
-  runAsUser: 1000
-  runAsGroup: 1000
-  fsGroup: 1000
+  runAsUser: 1654
+  runAsGroup: 1654
+  fsGroup: 1654
 
 securityContext:
   allowPrivilegeEscalation: false
@@ -30,7 +30,7 @@ securityContext:
     - ALL
   readOnlyRootFilesystem: true
   runAsNonRoot: true
-  runAsUser: 1000
+  runAsUser: 1654
 
 service:
   type: ClusterIP
@@ -51,6 +51,14 @@ ingress:
   #  - secretName: chart-example-tls
   #    hosts:
   #      - chart-example.local
+
+# Feature flags (BooksApi section of appsettings.json), injected as env vars
+config:
+  allowDeleteAll: false
+  enableTestEndpoints: false
+
+# OTLP endpoint for OpenTelemetry traces/metrics (empty = export disabled)
+otlpEndpoint: ""
 
 resources:
   limits:

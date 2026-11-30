@@ -1,11 +1,4 @@
-using BooksApi.Models;
-using BooksApi.Services;
 using Microsoft.AspNetCore.Mvc;
-using System.Collections.Generic;
-using Microsoft.Extensions.Logging;
-using System.Text;
-using System;
-using System.Threading.Tasks;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -31,7 +24,7 @@ namespace BooksApi.Controllers
             _logger.LogCritical("LogCritical => Controller: TestController");
             _logger.LogError("LogError => Controller: TestController");
             _logger.LogDebug("LogDebug => Controller: TestController");
-            _logger.LogWarning("LogDebug => Controller: TestController");
+            _logger.LogWarning("LogWarning => Controller: TestController");
 
             return "api-books logging-levels";
         }
@@ -43,13 +36,13 @@ namespace BooksApi.Controllers
                 new Dictionary<string, string>();
             foreach (var header in Request.Headers)
             {
-                requestHeaders.Add(header.Key, header.Value);
+                requestHeaders.Add(header.Key, header.Value.ToString());
             }
             return requestHeaders;
         }
 
         [HttpGet("QueryString")]
-        public IActionResult QueryString([FromQuery(Name = "querystring")] string querystring)
+        public IActionResult QueryString([FromQuery(Name = "querystring")] string? querystring)
         {
             return Ok("query testing: " + querystring);
         }
@@ -89,6 +82,11 @@ namespace BooksApi.Controllers
         [HttpGet("Status")]
         public IActionResult Status([FromQuery(Name = "response")] int statusCode)
         {
+            if (statusCode < 100 || statusCode > 599)
+            {
+                return BadRequest("O status code deve estar entre 100 e 599");
+            }
+
             string message = GetStatusCodeMessage(statusCode);
             return StatusCode(statusCode, new { code = statusCode, message = message });
         }
@@ -110,7 +108,7 @@ namespace BooksApi.Controllers
             return Ok(new { message = $"Resposta após aguardar {milliseconds} milissegundos", timestamp = DateTime.UtcNow });
         }
 
-        private string GetStatusCodeMessage(int statusCode)
+        private static string GetStatusCodeMessage(int statusCode)
         {
             return statusCode switch
             {

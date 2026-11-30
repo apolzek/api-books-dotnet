@@ -8,8 +8,8 @@ metadata:
     "helm.sh/hook": test
 spec:
   containers:
-    - name: wget
-      image: curlimages/curl:7.80.0
+    - name: curl
+      image: curlimages/curl:8.11.1
       command: ['curl']
-      args: ['http://api-books-dotnet5:6000']
+      args: ['--fail', '--silent', 'http://{{ include "..fullname" . }}:{{ .Values.service.port }}/health/live']
   restartPolicy: Never

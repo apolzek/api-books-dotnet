@@ -37,16 +37,33 @@ spec:
             - name: http
               containerPort: 4000
               protocol: TCP
+          env:
+            - name: BooksApi__AllowDeleteAll
+              value: {{ .Values.config.allowDeleteAll | quote }}
+            - name: BooksApi__EnableTestEndpoints
+              value: {{ .Values.config.enableTestEndpoints | quote }}
+            - name: OTEL_SERVICE_NAME
+              value: {{ include "..fullname" . | quote }}
+            {{- with .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ . | quote }}
+            {{- end }}
           livenessProbe:
             httpGet:
-              path: /health
+              path: /health/live
               port: http
           readinessProbe:
             httpGet:
-              path: /health
+              path: /health/ready
               port: http
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

@@ -1,54 +1,53 @@
-﻿#region snippet_BookServiceClass
-using BooksApi.Models;
+﻿using BooksApi.Models;
+using Microsoft.Extensions.Options;
 using MongoDB.Driver;
-using System.Collections.Generic;
-using System.Linq;
 
-namespace BooksApi.Services
+namespace BooksApi.Services;
+
+public class BookService : IBookService
 {
-    public class BookService
+    private readonly IMongoCollection<Book> _books;
+
+    public BookService(IMongoClient client, IOptions<BookstoreDatabaseSettings> options)
     {
-        private readonly IMongoCollection<Book> _books;
-
-        #region snippet_BookServiceConstructor
-        public BookService(IBookstoreDatabaseSettings settings)
-        {
-            var client = new MongoClient(settings.ConnectionString);
-            var database = client.GetDatabase(settings.DatabaseName);
-
-            _books = database.GetCollection<Book>(settings.BooksCollectionName);
-        }
-        #endregion
-
-        public List<Book> Get() =>
-            _books.Find(book => true).ToList();
-
-        public Book Get(string id) =>
-            _books.Find<Book>(book => book.Id == id).FirstOrDefault();
-
-        public Book Create(Book book)
-        {
-            book.Id = "";
-            _books.InsertOne(book);
-            return book;
-        }
-
-        public void Update(string id, Book bookIn)
-        {
-            bookIn.Id = id;
-            _books.ReplaceOne(book => book.Id == id, bookIn);
-        }
-
-        public void Remove(Book bookIn) =>
-            _books.DeleteOne(book => book.Id == bookIn.Id);
-
-        public void Remove(string id) =>
-            _books.DeleteOne(book => book.Id == id);
-
-        public void Remove()
-        {
-            _books.DeleteMany(book => book.Author != null);
-        }
+        var settings = options.Value;
+        var database = client.GetDatabase(settings.DatabaseName);
+        _books = database.GetCollection<Book>(settings.BooksCollectionName);
     }
+
+    public Task<List<Book>> GetAsync(int skip, int limit, CancellationToken ct = default) =>
+        _books.Find(FilterDefinition<Book>.Empty)
+            .SortBy(book => book.Id) // stable order so pages don't overlap
+            .Skip(skip)
+            .Limit(limit)
+            .ToListAsync(ct);
+
+    public Task<long> CountAsync(CancellationToken ct = default) =>
+        _books.CountDocumentsAsync(FilterDefinition<Book>.Empty, cancellationToken: ct);
+
+    public async Task<Book?> GetAsync(string id, CancellationToken ct = default) =>
+        await _books.Find(book => book.Id == id).FirstOrDefaultAsync(ct);
+
+    public async Task<Book> CreateAsync(Book book, CancellationToken ct = default)
+    {
+        book.Id = null; // let MongoDB generate the ObjectId
+        await _books.InsertOneAsync(book, cancellationToken: ct);
+        return book;
+    }
+
+    public async Task<bool> UpdateAsync(string id, Book bookIn, CancellationToken ct = default)
+    {
+        bookIn.Id = id;
+        var result = await _books.ReplaceOneAsync(book => book.Id == id, bookIn, cancellationToken: ct);
+        return result.MatchedCount > 0;
+    }
+
+    public async Task<bool> RemoveAsync(string id, CancellationToken ct = default)
+    {
+        var result = await _books.DeleteOneAsync(book => book.Id == id, ct);
+        return result.DeletedCount > 0;
+    }
+
+    public Task RemoveAllAsync(CancellationToken ct = default) =>
+        _books.DeleteManyAsync(FilterDefinition<Book>.Empty, ct);
 }
-#endregion

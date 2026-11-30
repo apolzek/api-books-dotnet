@@ -2,19 +2,22 @@
 
 REST API with .NET and MongoDB
 
-:whale2: **image**: apolzek/api-books:1.1
+:whale2: **image**: apolzek/api-books:2.0
 
 Create a web API that performs Create, Read, Update, and Delete (CRUD) operations on a MongoDB NoSQL database
 
-- [x] Health Check
+- [x] Health Check (liveness/readiness with MongoDB ping)
 - [x] MongoDB Persistence 
 - [x] Dockerfile and docker-compose
 - [x] Kubernetes manifests
 - [x] Swagger
+- [x] Unit and integration tests (xUnit v3 + Testcontainers)
+- [x] Pagination
+- [x] OpenTelemetry (traces + metrics via OTLP)
 
 ## Prerequisites
 
-- [.NET 9.0](https://dotnet.microsoft.com/download)
+- [.NET 11.0](https://dotnet.microsoft.com/download) (SDK pinned in `global.json`)
 - MongoDB
 - Docker Engine >= 28.0.4
 - Docker Compose >= v2.34.0
@@ -24,7 +27,7 @@ Create a web API that performs Create, Read, Update, and Delete (CRUD) operation
 
 Start MongoDB
 ```
-docker run --rm --name mongodb -d -p 27017:27017 mongo:latest 
+docker run --rm --name mongodb -d -p 27017:27017 mongo:7.0
 ```
 
 Run application
@@ -37,8 +40,45 @@ export ASPNETCORE_ENVIRONMENT=Development && dotnet run
 Checking
 ```
 curl http://0.0.0.0:4000/health
-curl -X GET "http://0.0.0.0:4000/api/Books"
+curl -X GET "http://0.0.0.0:4000/api/Books?page=1&pageSize=10"
 ```
+
+## Changelog (2.0 - improvements)
+
+- **Added** pagination on `GET /api/Books` — `?page=1&pageSize=50` (default `50`, max `BooksApi:MaxPageSize`=`100`); total in the `X-Total-Count` header; invalid values return `400`.
+- **Added** health endpoints — `/health/live` (process only), `/health/ready` (MongoDB `ping`), `/health` (all checks). k8s/Helm probes now use live/ready, so a MongoDB outage removes pods from the Service instead of restarting them.
+- **Added** OpenTelemetry — ASP.NET Core/HttpClient traces and runtime metrics, exported via OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (service name from `OTEL_SERVICE_NAME`, default `api-books`).
+- **Changed** `DELETE /api/Books` (delete all) — disabled by default, returns `403`; enable with `BooksApi:AllowDeleteAll=true` (on in Development).
+- **Changed** `/api/test/*` — hidden by default (`404`, not in Swagger); enable with `BooksApi:EnableTestEndpoints=true` (on in Development and docker-compose).
+- **Changed** k8s/Helm — image `2.0`, uid/gid `1654` (built-in `app` user of .NET images), `readOnlyRootFilesystem` with an `emptyDir` on `/tmp`; Helm exposes `config.*` flags and `otlpEndpoint`.
+- **Fixed** `helm test` — pointed to a non-existent host (`api-books-dotnet5:6000`).
+- **Changed** `docker-compose.yaml` — API waits for MongoDB healthcheck.
+
+## Configuration
+
+| Key (appsettings) | Env var | Default | Development |
+|---|---|---|---|
+| `BooksApi:AllowDeleteAll` | `BooksApi__AllowDeleteAll` | `false` | `true` |
+| `BooksApi:EnableTestEndpoints` | `BooksApi__EnableTestEndpoints` | `false` | `true` |
+| `BooksApi:MaxPageSize` | `BooksApi__MaxPageSize` | `100` | `100` |
+| `BookstoreDatabaseSettings:ConnectionString` | `BookstoreDatabaseSettings__ConnectionString` | `mongodb://mongo-example:27017` | `mongodb://localhost:27017` |
+| - | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset (export disabled) | unset |
+| - | `OTEL_SERVICE_NAME` | `api-books` | `api-books` |
+
+## Changelog (.NET 11 upgrade)
+
+- **Changed** target framework `net9.0` → `net11.0` (.NET 9 is EOL); SDK pinned via `global.json`.
+- **Changed** hosting model — `Startup` + `WebHost.CreateDefaultBuilder` replaced by minimal hosting (`WebApplication.CreateBuilder`) in `Program.cs`.
+- **Changed** `BookService` — fully async (`*Async` + `CancellationToken`), exposed through `IBookService`; `MongoClient` registered once as a singleton.
+- **Changed** `PUT`/`DELETE /api/Books/{id}` — single round-trip to MongoDB (uses `MatchedCount`/`DeletedCount` to decide `404`).
+- **Changed** JSON serialization — `Newtonsoft.Json` replaced by `System.Text.Json` (PascalCase contract preserved).
+- **Changed** `GET /api/test/Status` — returns `400` for codes outside `100-599` (previously crashed with `500`).
+- **Removed** unused `Serilog` package and `Microsoft.AspNetCore.Mvc.NewtonsoftJson`.
+- **Removed** `UseHttpsRedirection`/`UseHsts` — the app only listens on HTTP; TLS is terminated at the ingress/load balancer.
+- **Bumped** `MongoDB.Driver` 2.24 → 3.14, `Swashbuckle.AspNetCore` 6.5 → 11.0, `Nullable` fully enabled.
+- **Changed** Dockerfile — `sdk:11.0`/`aspnet:11.0`, cached restore layer, runs as the image's built-in non-root user (`$APP_UID`).
+- **Changed** `docker-compose.yaml` — builds the image locally (`build: .`), removed obsolete `version` and `links`.
+- **Added** `BooksApi.slnx` solution; CI now restores/builds/tests the solution (tests were previously not built) and builds the Docker image.
 
 ## Changelog (security & hardening)
 
@@ -58,31 +98,42 @@ curl -X GET "http://0.0.0.0:4000/api/Books"
 
 ## Tests
 
-Integration tests for the API live in `tests/BooksApi.Tests` (xUnit + `Microsoft.AspNetCore.Mvc.Testing`). They spin up the app in-memory with `WebApplicationFactory` and exercise the `TestController` endpoints plus the `/health` check — no MongoDB required.
+Tests live in `tests/BooksApi.Tests` (xUnit v3 on Microsoft.Testing.Platform):
+
+- `BooksControllerTests` — CRUD, pagination, validation (`400`), `404`, PascalCase JSON. Runs the API in-memory with `WebApplicationFactory` and an in-memory `IBookService` — no MongoDB required.
+- `TestControllerTests` — `/api/test/*` endpoints, Swagger document and ProblemDetails on unhandled exceptions.
+- `HealthCheckTests` / `MongoHealthCheckTests` — `/health`, `/health/live`, `/health/ready` with MongoDB up/down.
+- `ProductionDefaultsTests` — production defaults: bulk delete returns `403`, `/api/test/*` hidden.
+- `Integration/BookServiceTests` — `BookService` against a real MongoDB started by [Testcontainers](https://dotnet.testcontainers.org/). Requires Docker; **skipped** automatically when Docker is not available.
 
 Run with the local .NET SDK:
 ```
-dotnet test tests/BooksApi.Tests/BooksApi.Tests.csproj
+dotnet test --solution BooksApi.slnx
 ```
 
-Or, without installing .NET locally, run inside the official SDK container:
+Only unit tests (skip integration)
 ```
-docker run --rm -v "$PWD":/src -w /src mcr.microsoft.com/dotnet/sdk:9.0 \
-  dotnet test tests/BooksApi.Tests/BooksApi.Tests.csproj
+dotnet test --solution BooksApi.slnx -- --filter-not-trait "Category=Integration"
+```
+
+Or, without installing .NET locally, run inside the official SDK container (integration tests need the Docker socket):
+```
+docker run --rm -v "$PWD":/src -w /src -v /var/run/docker.sock:/var/run/docker.sock \
+  mcr.microsoft.com/dotnet/sdk:11.0 dotnet test --solution BooksApi.slnx
 ```
 
 ## Create/Publish a Docker Image
 
 ```
-docker build -t <user>/api-books<tagname> .
+docker build -t <user>/api-books:<tagname> .
 docker login
-docker push <user>/api-books<tagname>
+docker push <user>/api-books:<tagname>
 ```
 
 ## Docker Compose
 
 ```
-docker compose up -d
+docker compose up -d --build
 ```
 
 ## kubernetes
@@ -123,6 +174,11 @@ helm install mongo-example bitnami/mongodb --set fullnameOverride=mongo-example 
 kubectl port-forward svc/api-books-dotnet 4000:4000
 ```
 
+Helm test
+```
+helm test api-books-dotnet
+```
+
 ## API Details
 
 ### Mongo object example(Books)
@@ -130,14 +186,14 @@ kubectl port-forward svc/api-books-dotnet 4000:4000
 ```javascript
 {
   "_id" : ObjectId("5bfd996f7b8e48dc15ff215d"),
-  "Name" : "Design Patterns",
+  "BookName" : "Design Patterns",
   "Price" : 54.93,
   "Category" : "Computers",
   "Author" : "Ralph Johnson"
 }
 {
   "_id" : ObjectId("5bfd996f7b8e48dc15ff215e"),
-  "Name" : "Clean Code",
+  "BookName" : "Clean Code",
   "Price" : 43.15,
   "Category" : "Computers",
   "Author" : "Robert C. Martin"
@@ -148,10 +204,7 @@ kubectl port-forward svc/api-books-dotnet 4000:4000
 
 Edit *Program.cs* file
 ```
-WebHost.CreateDefaultBuilder(args)
-    .UseStartup<Startup>()
-    .UseUrls(urls: "http://0.0.0.0:4000")
-    .Build();
+builder.WebHost.UseUrls("http://0.0.0.0:4000");
 ```
 > OBS: Impacts Docker image. change port in Dockerfile
 
@@ -165,11 +218,13 @@ use BookstoreDb
 db.Books.insertMany([{'BookName':'Design Patterns','Price':54.93,'Category':'Computers','Author':'Ralph Johnson'}, {'BookName':'Clean Code','Price':43.15,'Category':'Computers','Author':'Robert C. Martin'}])
 ```
 
-### Swagger(open on brownser)
+### Swagger(open on browser)
 
   - Navigate to `http://localhost:<port>/swagger/index.html`
   - Example: `http://localhost:4000/swagger/index.html`
 
 ### HealthCheck
 
-  - Access http://localhost:4000/health
+  - All checks: http://localhost:4000/health
+  - Liveness: http://localhost:4000/health/live
+  - Readiness (MongoDB): http://localhost:4000/health/ready

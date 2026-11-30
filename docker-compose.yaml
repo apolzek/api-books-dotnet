@@ -1,5 +1,3 @@
-version: '3'
-
 services:
   mongo-example:
     image: mongo:7.0
@@ -8,17 +6,27 @@ services:
       - "27017:27017"
     networks:
       - network-test
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   api-books-example:
-    image: apolzek/api-books:1.1
+    image: apolzek/api-books:2.0
+    build: .
+    pull_policy: build
     ports:
       - "4000:4000"
+    environment:
+      # local playground: expose /api/test/* (keep bulk delete disabled)
+      - BooksApi__EnableTestEndpoints=true
+      - BooksApi__AllowDeleteAll=false
     networks:
       - network-test
-    links:
-      - mongo-example
     depends_on:
-      - mongo-example
+      mongo-example:
+        condition: service_healthy
 
 networks:
   network-test:

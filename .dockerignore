@@ -9,6 +9,7 @@
 .github
 .dockerignore
 .deepsource.toml
+*.slnx
 tests
 helm
 k8s
